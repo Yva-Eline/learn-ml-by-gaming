@@ -72,18 +72,34 @@ function playerMove(i) {
   botMove();
 }
 
+// Returns TRUE if putting 'who' in square 'pos' completes a line of 3
+function wouldWin(pos, who) {
+  for (const line of lines) {
+    if (!line.includes(pos)) continue; 
+    const [a, b, c] = line; 
+    const others = [a, b, c].filter(x => x !==pos); 
+    if (board[others[0]] == who && board[others[1]] == who) {
+      return true; 
+    }
+  }
+  return false;
+}
+
 function botMove() {
   // The bot picks the move that (from memory) leads to the best outcome.
   // TODO(student): can you read each line and explain in a comment what it does?
   const open = board.map((v,i) => v ? -1 : i).filter(i => i >= 0);
   const scored = open.map(i => {
-    const test = board.slice(); test[i] = "O";
-    const key = board.join(".");
-    const mem = brain[key] || { wins: 0, losses: 0 };
-    // score: prefer positions the bot has won from, avoid ones it lost from
-    const score = mem.wins - mem.losses + Math.random() * 0.5;
-    return { i, score };
-  });
+    let score = 0;
+    if (wouldWin(i, "O")) score = 100; //I can win now, take it
+    else if (wouldWin(i, "X")) score = 50; // player is about to win - block
+    else if (i === 4) score = 3; //center is best for flexibility
+    else if (i === 0 || i === 2 || i === 6 || i === 8) score = 2; //corners
+    else score = 1; //edges look useful
+    score += Math.random() * 0.5; //tiny shuffle, keeps it from being predictable
+    return {i, score }; 
+  }); 
+ 
   scored.sort((a,b) => b.score - a.score);
   board[scored[0].i] = "O";
   if (endGame()) return;
@@ -129,21 +145,24 @@ function recordOutcomes(result) {
 function showTeacherMove(scored) {
   if (document.getElementById("teacher").style.display === "none") return;
   const pick = scored[0];
-  const key = board.join(".");
+  // Figure out WHY the bot picked this move, from its score
+  const why = pick.score >= 100 ? "it could WIN right now"
+            : pick.score >= 50  ? "it had to BLOCK your win"
+            : pick.score >= 3   ? "it likes the center"
+            : pick.score >= 2   ? "it likes corners"
+                                : "a flexible move";
   document.getElementById("teacher").textContent =
 `TEACHER MODE:
-The bot chose square ${pick.i + 1} with score ${pick.score.toFixed(2)}.
+The bot chose square ${pick.i + 1} because ${why}.
 
-How it decided:
-1. Looked at every empty square
-2. Checked its memory: "have I been in a position like this before?"
-3. Picked the square with the best remembered score
-4. Ties are broken randomly — that randomness is how it EXPLORES
-   new strategies (gaming term: explore vs. exploit!)
+How it decided (its full checklist):
+1. Can I win right now? (complete 3-in-a-row) → score 100
+2. Is the player about to win? → block it → score 50
+3. Otherwise: center (3) > corners (2) > edges (1)
+4. A tiny bit of randomness breaks ties, so it isn't robotic
 
-Right now its memory is basically empty, so it plays almost randomly.
-Play 5+ games and watch it stop making its usual blunders.
-That's machine learning: change behavior based on experience.
+Note: this bot is GOOD but not perfect. It only looks one move ahead,
+so a double-threat beats it. That ceiling is why real ML uses bigger models!
 `;
 }
 

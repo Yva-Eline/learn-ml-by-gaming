@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Level 1: The Learning Bot — Tic-Tac-Toe</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #1a1b26; color: #c0caf5; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+  h1 { font-size: 1.4rem; }
+  .board { display: grid; grid-template-columns: repeat(3, 90px); gap: 8px; margin: 20px; }
+  .cell { width: 90px; height: 90px; background: #24283b; border-radius: 10px; font-size: 3rem; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s; }
+  .cell:hover { background: #2f3549; }
+  .cell.x { color: #7aa2f7; }
+  .cell.o { color: #e0af68; }
+  #status { font-size: 1.1rem; min-height: 1.5em; margin: 10px; }
+  button { background: #7aa2f7; color: #1a1b26; border: none; padding: 10px 18px; border-radius: 8px; font-size: 1rem; cursor: pointer; margin: 5px; }
+  button:hover { background: #8fb0ff; }
+  #teacher { background: #24283b; border: 1px solid #414868; border-radius: 10px; padding: 15px; max-width: 420px; margin-top: 15px; font-size: .9rem; white-space: pre-wrap; }
+  .xp { color: #9ece6a; }
+</style>
+</head>
+<body>
+  <h1>Level 1: The Learning Bot <span class="xp" id="xp"></span></h1>
+  <div id="status">You are X. Play the bot! It gets smarter every game.</div>
+  <div class="board" id="board"></div>
+  <div>
+    <button id="reset">New Game</button>
+    <button id="teacherToggle">Teacher Mode</button>
+  </div>
+  <div id="teacher" style="display:none"></div>
+
+<script>
+// ====== THE "MODEL" — a simple memory ======
+// The bot memorizes every board position it has seen and whether it won or lost from it.
+// This is the simplest possible "learning": learn from past experience.
+const brain = {};          // position string -> { wins: n, losses: n }
+let history = [];          // every position this game, in order (so we can record outcomes)
+let board, gameOver, rounds = 0, xp = 0;
+
+const lines = [
+  [0,1,2],[3,4,5],[6,7,8],
+  [0,3,6],[1,4,7],[2,5,8],
+  [0,4,8],[2,4,6]
+];
+
+function newGame() {
+  board = Array(9).fill(null);
+  gameOver = false;
+  history = [];
+  render();
+  setStatus("You are X. Play the bot! It gets smarter every game.");
+}
+
+function render() {
+  const el = document.getElementById("board");
+  el.innerHTML = "";
+  board.forEach((v, i) => {
+    const c = document.createElement("div");
+    c.className = "cell" + (v ? " " + v : "");
+    c.textContent = v === "X" ? "✕" : v === "O" ? "◯" : "";
+    c.onclick = () => playerMove(i);
+    el.appendChild(c);
+  });
+}
+
+function setStatus(msg) { document.getElementById("status").textContent = msg; }
+
+function playerMove(i) {
+  if (gameOver || board[i]) return;
+  board[i] = "X";
+  history.push(board.slice());   // remember this position (from the bot's point of view)
+  if (endGame()) return;
+  botMove();
+}
+
+function botMove() {
+  // The bot picks the move that (from memory) leads to the best outcome.
+  // TODO(student): can you read each line and explain in a comment what it does?
+  const open = board.map((v,i) => v ? -1 : i).filter(i => i >= 0);
+  const scored = open.map(i => {
+    const test = board.slice(); test[i] = "O";
+    const key = board.join(".");
+    const mem = brain[key] || { wins: 0, losses: 0 };
+    // score: prefer positions the bot has won from, avoid ones it lost from
+    const score = mem.wins - mem.losses + Math.random() * 0.5;
+    return { i, score };
+  });
+  scored.sort((a,b) => b.score - a.score);
+  board[scored[0].i] = "O";
+  if (endGame()) return;
+  showTeacherMove(scored);
+}
+
+function endGame() {
+  for (const [a,b,c] of lines) {
+    if (board[a] && board[a] === board[b] && board[b] === board[c]) {
+      gameOver = true;
+      // RECORD THE LESSON: every board position seen this game gets the result
+      recordOutcomes(board[a] === "X" ? "loss" : "win");
+      xp += board[a] === "X" ? 0 : 10;
+      document.getElementById("xp").textContent = `  (+${board[a]==="X"?0:10} XP — ${xp} total)`;
+      setStatus(board[a] === "X" ? "You win! The bot will remember this loss..." : "The bot wins! It learned from this game.");
+      rounds++;
+      render();
+      return true;
+    }
+  }
+  if (board.every(v => v)) {
+    gameOver = true;
+    setStatus("Draw. The bot learned nothing decisive this game.");
+    render();
+    return true;
+  }
+  render();
+  return false;
+}
+
+// TODO(student): this function is where "learning" happens. Read it and add
+// one comment line explaining, in your own words, why the bot gets better.
+// This is where "learning" happens: the outcome of the game is written back
+// to every position the bot experienced during it.
+function recordOutcomes(result) {
+  for (const pos of history) {
+    const key = pos.join(".");
+    if (!brain[key]) brain[key] = { wins: 0, losses: 0 };
+    if (result === "win") brain[key].wins++; else brain[key].losses++;
+  }
+}
+
+function showTeacherMove(scored) {
+  if (document.getElementById("teacher").style.display === "none") return;
+  const pick = scored[0];
+  const key = board.join(".");
+  document.getElementById("teacher").textContent =
+`TEACHER MODE:
+The bot chose square ${pick.i + 1} with score ${pick.score.toFixed(2)}.
+
+How it decided:
+1. Looked at every empty square
+2. Checked its memory: "have I been in a position like this before?"
+3. Picked the square with the best remembered score
+4. Ties are broken randomly — that randomness is how it EXPLORES
+   new strategies (gaming term: explore vs. exploit!)
+
+Right now its memory is basically empty, so it plays almost randomly.
+Play 5+ games and watch it stop making its usual blunders.
+That's machine learning: change behavior based on experience.
+`;
+}
+
+document.getElementById("reset").onclick = newGame;
+document.getElementById("teacherToggle").onclick = function() {
+  const t = document.getElementById("teacher");
+  t.style.display = t.style.display === "none" ? "block" : "none";
+  this.textContent = t.style.display === "none" ? "Teacher Mode" : "Hide Teacher Mode";
+};
+
+newGame();
+</script>
+</body>
+</html>
